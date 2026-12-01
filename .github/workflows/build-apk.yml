@@ -3,9 +3,13 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -27,9 +31,25 @@ jobs:
           flutter test
       - name: Build Release APK
         run: flutter build apk --release
-      - name: Upload TraceFlowMobile.apk
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk TraceFlowMobile-v1.0.0.apk
+      - name: Upload TraceFlowMobile.apk Artifact
         uses: actions/upload-artifact@v4
         with:
           name: TraceFlowMobile-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: TraceFlowMobile-v1.0.0.apk
           retention-days: 30
+      - name: Attach APK to GitHub Release v1.0.0
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "$TAG" = "main" ]; then TAG="v1.0.0"; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" TraceFlowMobile-v1.0.0.apk --clobber
+          else
+            gh release create "$TAG" TraceFlowMobile-v1.0.0.apk \
+              --title "TraceFlow Mobile $TAG (Android APK)" \
+              --notes "แอป Android แท้ (Flutter + Google ML Kit) สำหรับใช้งานคู่กับ TraceFlow PC Server"
+          fi
