@@ -30,14 +30,25 @@ class TraceFlowApiClient {
 
   static String _normalizeUrl(String raw) {
     var u = raw.trim();
-    if (u.isEmpty) return 'http://10.0.164.2:8000';
+    if (u.isEmpty) return 'https://10.0.164.2:8000';
     if (!u.startsWith('http://') && !u.startsWith('https://')) {
-      u = 'http://$u';
+      u = 'https://$u';
     }
     while (u.endsWith('/')) {
       u = u.substring(0, u.length - 1);
     }
     return u;
+  }
+
+  /// สลับ http:// <-> https:// อัตโนมัติกรณีเซิร์ฟเวอร์เปิดโหมด --https หรือ HTTP ปกติ
+  String? alternateSchemeUrl() {
+    if (baseUrl.startsWith('https://')) {
+      return 'http://${baseUrl.substring(8)}';
+    }
+    if (baseUrl.startsWith('http://')) {
+      return 'https://${baseUrl.substring(7)}';
+    }
+    return null;
   }
 
   void updateBaseUrl(String raw) {

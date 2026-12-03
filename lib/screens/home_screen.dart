@@ -59,17 +59,17 @@ class _HomeScreenState extends State<HomeScreen> {
   String _resultFilter = 'all';
   String _resultQuery = '';
 
-  // Settings / Login controllers
-  final _serverUrlCtrl = TextEditingController(text: 'http://10.0.164.2:8000');
+  // Settings / Login controllers (เซตค่าเริ่มต้นพร้อมใช้งานให้ครบ)
+  final _serverUrlCtrl = TextEditingController(text: 'https://10.0.164.2:8000');
   final _loginUserCtrl = TextEditingController();
   final _loginPassCtrl = TextEditingController();
-  final _cfgUrlCtrl = TextEditingController();
+  final _cfgUrlCtrl = TextEditingController(text: 'http://10.0.210.9/traceability/trace#1');
   final _cfgWbsCtrl = TextEditingController();
-  final _cfgDaysCtrl = TextEditingController();
-  final _cfgDelayCtrl = TextEditingController();
-  final _cfgRetriesCtrl = TextEditingController();
-  final _cfgTimeoutCtrl = TextEditingController();
-  final _cfgTraysCtrl = TextEditingController();
+  final _cfgDaysCtrl = TextEditingController(text: '180');
+  final _cfgDelayCtrl = TextEditingController(text: '0.5');
+  final _cfgRetriesCtrl = TextEditingController(text: '2');
+  final _cfgTimeoutCtrl = TextEditingController(text: '30');
+  final _cfgTraysCtrl = TextEditingController(text: 'PCB=24, Radome=18');
 
   @override
   void initState() {
@@ -80,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _initPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedUrl = prefs.getString(_prefServerUrl) ?? 'http://10.0.164.2:8000';
+    final savedUrl = prefs.getString(_prefServerUrl) ?? 'https://10.0.164.2:8000';
     final savedSound = prefs.getBool(_prefSound) ?? true;
     setState(() {
       _serverUrlCtrl.text = savedUrl;
@@ -157,6 +157,32 @@ class _HomeScreenState extends State<HomeScreen> {
         _toast('เชื่อมต่อ PC Server สำเร็จ (${_api.baseUrl})', isSuccess: true);
       }
     } catch (e) {
+      // ลองสลับ http:// <-> https:// อัตโนมัติ (แก้กรณีรัน --https หรือ HTTP ปกติให้เชื่อมติดเอง)
+      final altUrl = _api.alternateSchemeUrl();
+      if (altUrl != null) {
+        final origUrl = _api.baseUrl;
+        try {
+          _api.updateBaseUrl(altUrl);
+          final snap = await _api.getState();
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_prefServerUrl, _api.baseUrl);
+          if (mounted) {
+            _serverUrlCtrl.text = _api.baseUrl;
+            _applySnapshot(snap);
+            setState(() {
+              _connected = true;
+              _connectionError = null;
+            });
+            if (showToast) {
+              _toast('เชื่อมต่ออัตโนมัติสำเร็จ (${_api.baseUrl})', isSuccess: true);
+            }
+          }
+          return;
+        } catch (_) {
+          _api.updateBaseUrl(origUrl);
+        }
+      }
+      if (!mounted) return;
       setState(() {
         _connected = false;
         _connectionError = e.toString();
