@@ -209,6 +209,108 @@ class TraceFlowApiClient {
     return (bytes: res.bodyBytes, filename: filename);
   }
 
+  // ---- Auto SIIX (4 โหมด) API -------------------------------------
+
+  Future<Map<String, dynamic>> getAutoState() async {
+    final res = await _client.get(_uri('/api/auto/state')).timeout(const Duration(seconds: 8));
+    return _decodeJson(res);
+  }
+
+  Future<Map<String, dynamic>> startAutoTraceRecord({
+    required String tracking,
+    required String judge,
+    required bool verify,
+  }) async {
+    final res = await _client
+        .post(
+          _uri('/api/auto/trace-record'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'tracking': tracking,
+            'judge': judge,
+            'verify': verify,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    return _decodeJson(res);
+  }
+
+  Future<Map<String, dynamic>> startAutoRework({
+    required String errorMsg,
+    required String position,
+    required String defect,
+    required String action,
+  }) async {
+    final res = await _client
+        .post(
+          _uri('/api/auto/rework'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'error_msg': errorMsg,
+            'position': position,
+            'defect': defect,
+            'action': action,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    return _decodeJson(res);
+  }
+
+  Future<Map<String, dynamic>> startAutoCancelSn({
+    required String startProcess,
+    required String cancelMode,
+    required bool tryNext,
+    required bool stopAfterOne,
+  }) async {
+    final res = await _client
+        .post(
+          _uri('/api/auto/cancel-sn'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'start_process': startProcess,
+            'cancel_mode': cancelMode,
+            'try_next': tryNext,
+            'stop_after_one': stopAfterOne,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    return _decodeJson(res);
+  }
+
+  Future<Map<String, dynamic>> startAutoAnalysis() async {
+    final res = await _client
+        .post(
+          _uri('/api/auto/analysis'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({}),
+        )
+        .timeout(const Duration(seconds: 12));
+    return _decodeJson(res);
+  }
+
+  Future<Map<String, dynamic>> stopAuto() async {
+    final res = await _client.post(_uri('/api/auto/stop')).timeout(const Duration(seconds: 8));
+    return _decodeJson(res);
+  }
+
+  Future<Map<String, dynamic>> emergencyStopAuto() async {
+    final res = await _client
+        .post(_uri('/api/auto/emergency-stop'))
+        .timeout(const Duration(seconds: 8));
+    return _decodeJson(res);
+  }
+
+  Future<Uint8List> downloadAutoFile(String filename) async {
+    final encoded = Uri.encodeComponent(filename);
+    final res = await _client
+        .get(_uri('/api/auto/file/$encoded'))
+        .timeout(const Duration(seconds: 30));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      _decodeJson(res);
+    }
+    return res.bodyBytes;
+  }
+
   void dispose() {
     _client.close();
   }

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/api_client.dart';
 import '../services/feedback_service.dart';
+import '../widgets/auto_siix_tab.dart';
 import '../widgets/history_sheet.dart';
 import '../widgets/scanner_sheet.dart';
 
@@ -35,6 +36,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loading = false;
   String? _connectionError;
   bool _soundEnabled = true;
+  bool _autoRunning = false;
+  final GlobalKey<AutoSiixTabState> _autoTabKey = GlobalKey<AutoSiixTabState>();
 
   late TraceFlowApiClient _api;
   Map<String, dynamic>? _snapshot;
@@ -281,7 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openNativeScanner() async {
     if (!_connected) {
       _toast('กรุณาเชื่อมต่อ PC Server ในแท็บตั้งค่าก่อน', isError: true);
-      setState(() => _tabIndex = 3);
+      setState(() => _tabIndex = 4);
       return;
     }
     final batch = (_snapshot?['batch'] as Map<String, dynamic>? ?? {});
@@ -458,7 +461,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => setState(() => _tabIndex = 3),
+                      onPressed: () => setState(() => _tabIndex = 4),
                       child: const Text('ตั้งค่า IP'),
                     ),
                   ],
@@ -471,6 +474,18 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 _buildScanTab(context),
                 _buildRunTab(context),
+                AutoSiixTab(
+                  key: _autoTabKey,
+                  api: _api,
+                  connected: _connected,
+                  batchCount: (_snapshot?['batch']?['count'] as num?)?.toInt() ?? 0,
+                  onToast: _toast,
+                  onRunningChanged: (running) {
+                    if (mounted && _autoRunning != running) {
+                      setState(() => _autoRunning = running);
+                    }
+                  },
+                ),
                 _buildResultsTab(context),
                 _buildSettingsTab(context),
               ],
@@ -482,7 +497,8 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: _tabIndex,
         onDestinationSelected: (idx) {
           setState(() => _tabIndex = idx);
-          if (idx == 2) _loadResults();
+          if (idx == 2) _autoTabKey.currentState?.refresh();
+          if (idx == 3) _loadResults();
         },
         destinations: [
           const NavigationDestination(
@@ -497,6 +513,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             selectedIcon: const Icon(Icons.play_circle_rounded),
             label: 'ค้นหา',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: _autoRunning || _snapshot?['auto_running'] == true,
+              backgroundColor: const Color(0xFF16A34A),
+              child: const Icon(Icons.bolt_outlined),
+            ),
+            selectedIcon: const Icon(Icons.bolt_rounded),
+            label: 'Auto',
           ),
           const NavigationDestination(
             icon: Icon(Icons.bar_chart_rounded),
