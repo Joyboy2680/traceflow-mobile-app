@@ -272,9 +272,23 @@ class AutoSiixTabState extends State<AutoSiixTab> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Auto SIIX (4 โหมด)',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                      Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.asset(
+                              'assets/logo.png',
+                              width: 26,
+                              height: 26,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Auto SIIX (4 โหมด)',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+                          ),
+                        ],
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

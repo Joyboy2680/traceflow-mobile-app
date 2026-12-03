@@ -421,32 +421,83 @@ class _HomeScreenState extends State<HomeScreen> {
         titleSpacing: 14,
         title: Row(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.asset(
-                'assets/logo.png',
-                width: 34,
-                height: 34,
-                fit: BoxFit.cover,
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.22),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.asset(
+                  'assets/logo.png',
+                  width: 38,
+                  height: 38,
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'TraceFlow Mobile',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16.5),
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    children: [
+                      const Flexible(
+                        child: Text(
+                          'TraceFlow Mobile',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE0F2FE),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'v1.3',
+                          style: TextStyle(
+                            color: Color(0xFF0369A1),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    _connected ? _api.baseUrl : 'ยังไม่เชื่อมต่อ PC Server',
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: _connected ? const Color(0xFF059669) : const Color(0xFFDC2626),
-                      fontSize: 11.5,
-                    ),
+                  const SizedBox(height: 1),
+                  Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _connected ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          _connected ? _api.baseUrl : 'ยังไม่เชื่อมต่อ PC Server',
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: _connected ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -631,17 +682,26 @@ class _HomeScreenState extends State<HomeScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'ตำแหน่งถัดไปในถาด',
-                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: Image.asset('assets/logo.png', width: 18, height: 18, fit: BoxFit.cover),
+                            ),
+                            const SizedBox(width: 6),
+                            const Text(
+                              'ตำแหน่งถัดไปในถาด',
+                              style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           'TRAY $nextTray · ตัวที่ $nextSlot',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 24,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ],
@@ -730,16 +790,30 @@ class _HomeScreenState extends State<HomeScreen> {
 
           const SizedBox(height: 14),
 
-          // Primary Native Camera Scanner CTA
-          SizedBox(
-            height: 54,
+          // Primary Native Camera Scanner CTA (Elevated Sky Pill)
+          Container(
+            height: 58,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF0284C7), Color(0xFF0EA5E9)],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0284C7).withValues(alpha: 0.28),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF0284C7),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
               ),
               onPressed: _openNativeScanner,
-              icon: const Icon(Icons.qr_code_scanner_rounded, size: 24),
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 25),
               label: const Text(
                 'เปิดกล้องสแกนบาร์โค้ด (เสียง + สั่น)',
                 style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
@@ -752,7 +826,7 @@ class _HomeScreenState extends State<HomeScreen> {
           // Manual / Bluetooth Input Card
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(15),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -765,7 +839,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           decoration: const InputDecoration(
                             hintText: 'พิมพ์หรือยิง Bluetooth Gun...',
                             isDense: true,
-                            border: OutlineInputBorder(),
                           ),
                           onSubmitted: (val) async {
                             final res = await _submitScan(val);
@@ -806,12 +879,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
+                  // Modern 4-Column Quick Action Tiles
                   Row(
                     children: [
                       Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
+                        child: _quickActionTile(
+                          icon: Icons.undo_rounded,
+                          label: 'Undo',
+                          color: const Color(0xFF0284C7),
+                          bgColor: const Color(0xFFE0F2FE),
+                          onTap: () async {
                             try {
                               final res = await _api.undoScan();
                               _toast('Undo: ลบ ${res['removed']} แล้ว', isSuccess: true);
@@ -820,37 +898,36 @@ class _HomeScreenState extends State<HomeScreen> {
                               _toast(e.toString(), isError: true);
                             }
                           },
-                          icon: const Icon(Icons.undo_rounded, size: 18),
-                          label: const Text('Undo ล่าสุด'),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _openPasteDialog,
-                          icon: const Icon(Icons.content_paste_rounded, size: 18),
-                          label: const Text('วางเลข'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _pickAndUploadTxt,
-                          icon: const Icon(Icons.upload_file_rounded, size: 18),
-                          label: const Text('อัปโหลด .txt'),
+                        child: _quickActionTile(
+                          icon: Icons.content_paste_rounded,
+                          label: 'วางเลข',
+                          color: const Color(0xFF0284C7),
+                          bgColor: const Color(0xFFE0F2FE),
+                          onTap: _openPasteDialog,
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFFB91C1C),
-                          ),
-                          onPressed: () async {
+                        child: _quickActionTile(
+                          icon: Icons.upload_file_rounded,
+                          label: 'ไฟล์ .txt',
+                          color: const Color(0xFF059669),
+                          bgColor: const Color(0xFFECFDF5),
+                          onTap: _pickAndUploadTxt,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _quickActionTile(
+                          icon: Icons.delete_outline_rounded,
+                          label: 'ชุดใหม่',
+                          color: const Color(0xFFDC2626),
+                          bgColor: const Color(0xFFFEF2F2),
+                          onTap: () async {
                             try {
                               await _api.clearBatch();
                               setState(() => _lastScannedSerial = '');
@@ -860,8 +937,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               _toast(e.toString(), isError: true);
                             }
                           },
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                          label: const Text('เริ่มชุดใหม่'),
                         ),
                       ),
                     ],
@@ -1453,12 +1528,113 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ---- TAB 4: SETTINGS & SERVER CONNECTION --------------------------
+  Widget _quickActionTile({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required Color bgColor,
+    required VoidCallback onTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: isDark ? color.withValues(alpha: 0.14) : bgColor,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: color, size: 20),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---- TAB 5: SETTINGS & SERVER CONNECTION --------------------------
 
   Widget _buildSettingsTab(BuildContext context) {
+    final theme = Theme.of(context);
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        // Branded TraceFlow Logo Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.24),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.asset('assets/logo.png', width: 56, height: 56, fit: BoxFit.cover),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'TraceFlow Mobile v1.3',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'MES Traceability & Auto SIIX 4 โหมด',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: _connected ? const Color(0xFFECFDF5) : const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          _connected ? '● เชื่อมต่อ PC Server แล้ว' : '● ยังไม่เชื่อมต่อ PC Server',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _connected ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
         // PC Server Connection Card
         Card(
           child: Padding(
@@ -1478,8 +1654,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: const TextStyle(fontFamily: 'monospace'),
                   decoration: const InputDecoration(
                     labelText: 'Server URL',
-                    hintText: 'http://10.0.164.2:8000',
-                    border: OutlineInputBorder(),
+                    hintText: 'https://10.0.164.2:8000',
                     isDense: true,
                   ),
                 ),
