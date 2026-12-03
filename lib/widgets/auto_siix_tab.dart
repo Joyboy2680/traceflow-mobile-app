@@ -34,6 +34,7 @@ class AutoSiixTabState extends State<AutoSiixTab> {
   Timer? _pollTimer;
   bool _optionsLoaded = false;
   bool _submitting = false;
+  bool _pollBusy = false;
 
   // Options from server
   String _procFromWeb = '(ตามที่เลือกไว้ในเว็บ)';
@@ -92,6 +93,8 @@ class AutoSiixTabState extends State<AutoSiixTab> {
 
   Future<void> refresh({bool silent = true}) async {
     if (!widget.connected) return;
+    if (silent && _pollBusy) return;
+    _pollBusy = true;
     try {
       final data = await widget.api.getAutoState();
       if (!mounted) return;
@@ -100,6 +103,8 @@ class AutoSiixTabState extends State<AutoSiixTab> {
       if (!silent) {
         widget.onToast('โหลดสถานะ Auto SIIX ไม่ได้: $e', isError: true);
       }
+    } finally {
+      _pollBusy = false;
     }
   }
 

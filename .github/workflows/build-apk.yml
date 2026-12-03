@@ -32,24 +32,24 @@ jobs:
       - name: Build Release APK
         run: flutter build apk --release
       - name: Rename APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk TraceFlowMobile-v1.2.0.apk
+        run: cp build/app/outputs/flutter-apk/app-release.apk TraceFlowMobile-v1.2.1.apk
       - name: Upload TraceFlowMobile.apk Artifact
         uses: actions/upload-artifact@v4
         with:
           name: TraceFlowMobile-APK
-          path: TraceFlowMobile-v1.2.0.apk
+          path: TraceFlowMobile-v1.2.1.apk
           retention-days: 30
-      - name: Attach APK to GitHub Release v1.2.0
+      - name: Attach APK to GitHub Release v1.2.1
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if [ "$TAG" = "main" ]; then TAG="v1.2.0"; fi
+          if [ "$TAG" = "main" ]; then TAG="v1.2.1"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TraceFlowMobile-v1.2.0.apk --clobber
+            gh release upload "$TAG" TraceFlowMobile-v1.2.1.apk --clobber
           else
-            gh release create "$TAG" TraceFlowMobile-v1.2.0.apk \
-              --title "TraceFlow Mobile $TAG (Clean Modern Minimal — ขาว-ฟ้าใส)" \
-              --notes "โฉมใหม่สไตล์ Clean Modern Minimal โทนขาว-ฟ้าใส การ์ดนุ่ม เรียบหรูทั้งแอป + เซตค่าเริ่มต้นครบพร้อมเชื่อม HTTP/HTTPS อัตโนมัติ + แท็บ Auto SIIX ครบทั้ง 4 โหมด"
+            gh release create "$TAG" TraceFlowMobile-v1.2.1.apk \
+              --title "TraceFlow Mobile $TAG (โลโก้ใหม่ + ลื่นไหลขึ้น)" \
+              --notes "อัปเกรดโลโก้ TraceFlow ใหม่ทั้งไอคอนแอปและแถบด้านบน + ปรับจูนการ Poll/สแกนให้ลื่นไหลไม่กระตุก คู่กับ PC Server แคช RAM + SQLite WAL + GZip"
           fi

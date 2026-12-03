@@ -283,7 +283,8 @@ class _HomeScreenState extends State<HomeScreen> {
         await FeedbackService.ok(sound: _soundEnabled);
       }
 
-      await _refreshState();
+      // อัปเดตสถานะในพื้นหลังโดยไม่หน่วงจังหวะสแกนกล้องตัวถัดไป
+      unawaited(_refreshState());
       return ScanFeedbackResult(
         ok: true,
         trayFull: trayFull,
@@ -417,19 +418,37 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 16,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        titleSpacing: 14,
+        title: Row(
           children: [
-            const Text(
-              'TraceFlow Mobile',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/logo.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+              ),
             ),
-            Text(
-              _connected ? _api.baseUrl : 'ยังไม่เชื่อมต่อ PC Server',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: _connected ? const Color(0xFF15803D) : const Color(0xFFB91C1C),
-                fontSize: 11.5,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'TraceFlow Mobile',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16.5),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    _connected ? _api.baseUrl : 'ยังไม่เชื่อมต่อ PC Server',
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: _connected ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
