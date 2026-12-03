@@ -585,21 +585,21 @@ class _HomeScreenState extends State<HomeScreen> {
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Hero Tray Card
+          // Hero Tray Card (Clean Sky-Blue Minimal)
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(24),
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF0B203B), Color(0xFF133660), Color(0xFF1C4C82)],
+                colors: [Color(0xFF0284C7), Color(0xFF0EA5E9), Color(0xFF38BDF8)],
               ),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF0B203B).withValues(alpha: 0.25),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.28),
+                  blurRadius: 22,
+                  offset: const Offset(0, 10),
                 ),
               ],
             ),
@@ -630,9 +630,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white24),
+                        color: Colors.white.withValues(alpha: 0.20),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white30),
                       ),
                       child: Column(
                         children: [
@@ -672,22 +672,37 @@ class _HomeScreenState extends State<HomeScreen> {
                     value: progress,
                     minHeight: 7,
                     backgroundColor: Colors.white24,
-                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF4ADE80)),
+                    valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
                   ),
                 ),
                 if (count > 0) ...[
                   const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: const Color(0xFF0B203B),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF0284C7),
+                        ),
+                        onPressed: () {
+                          setState(() => _tabIndex = 2);
+                          _autoTabKey.currentState?.refresh();
+                        },
+                        icon: const Icon(Icons.bolt_rounded, size: 17),
+                        label: const Text('ไป Auto'),
                       ),
-                      onPressed: () => setState(() => _tabIndex = 1),
-                      icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                      label: Text('ไปค้นหา $count ตัว'),
-                    ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.22),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () => setState(() => _tabIndex = 1),
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+                        label: Text('ค้นหา $count ตัว'),
+                      ),
+                    ],
                   ),
                 ],
               ],

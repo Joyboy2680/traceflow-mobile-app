@@ -552,11 +552,19 @@ class AutoSiixTabState extends State<AutoSiixTab> {
 
   Widget _modeBtn(String key, String label, IconData icon) {
     final selected = _mode == key;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return FilledButton.tonalIcon(
       style: FilledButton.styleFrom(
-        backgroundColor: selected ? const Color(0xFF0F2B4C) : null,
-        foregroundColor: selected ? Colors.white : null,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        backgroundColor: selected
+            ? const Color(0xFF0284C7)
+            : (isDark ? const Color(0xFF19263D) : const Color(0xFFF4F8FC)),
+        foregroundColor: selected
+            ? Colors.white
+            : (isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155)),
+        side: selected
+            ? null
+            : BorderSide(color: isDark ? const Color(0xFF283A56) : const Color(0xFFE2ECF7)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       ),
       onPressed: () => setState(() => _mode = key),
       icon: Icon(icon, size: 17),
