@@ -16,5 +16,14 @@ void main() {
     expect(find.text('Auto'), findsOneWidget);
     expect(find.text('ผลลัพธ์'), findsOneWidget);
     expect(find.text('ตั้งค่า'), findsOneWidget);
+
+    // ตรวจปุ่มสลับ 2 โหมดสแกน (ค้นหาสด vs เก็บไว้)
+    expect(find.text('สแกน & ค้นหาสด'), findsOneWidget);
+    expect(find.text('สแกน & เก็บไว้'), findsOneWidget);
+    expect(find.text('พร้อมสแกนค้นหาสด'), findsOneWidget);
+
+    await tester.tap(find.text('สแกน & เก็บไว้'));
+    await tester.pumpAndSettle();
+    expect(find.text('ตำแหน่งถัดไปในถาด (เก็บไว้ในชุด)'), findsOneWidget);
   });
 }

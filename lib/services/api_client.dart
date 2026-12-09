@@ -116,6 +116,30 @@ class TraceFlowApiClient {
     return _decodeJson(res);
   }
 
+  /// สแกนและค้นหาแบบเรียลไทม์ (คืนผล PASS/FAIL/Model/Tracking/Process ทันที)
+  Future<Map<String, dynamic>> realtimeScan({
+    required String value,
+    String field = 'serial',
+    bool saveToBatch = false,
+    bool forceLive = false,
+    bool headlessSearch = true,
+  }) async {
+    final res = await _client
+        .post(
+          _uri('/api/scan/realtime'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'value': value,
+            'field': field,
+            'save_to_batch': saveToBatch,
+            'force_live': forceLive,
+            'headless_search': headlessSearch,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+    return _decodeJson(res);
+  }
+
   Future<Map<String, dynamic>> undoScan() async {
     final res = await _client.post(_uri('/api/batch/undo')).timeout(const Duration(seconds: 8));
     return _decodeJson(res);

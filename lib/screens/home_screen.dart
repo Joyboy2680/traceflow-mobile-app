@@ -30,6 +30,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   static const _prefServerUrl = 'tf_server_url';
   static const _prefSound = 'tf_sound_enabled';
+  static const _prefScanMode = 'tf_scan_mode';
 
   int _tabIndex = 0;
   bool _connected = false;
@@ -44,9 +45,15 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, dynamic>? _results;
   Timer? _pollTimer;
 
-  // Scan / Input state
+  // Scan / Input state (รองรับทั้งโหมด สแกน & ค้นหาสด และ สแกน & เก็บไว้)
   final _scanCtrl = TextEditingController();
   String _lastScannedSerial = '';
+  MobileScanMode _scanMode = MobileScanMode.realtime;
+  bool _rtSaveToBatch = false;
+  bool _rtForceLive = false;
+  bool _rtSearching = false;
+  Map<String, dynamic>? _rtLatest;
+  final List<Map<String, dynamic>> _rtHistory = [];
 
   // Run state
   String _selectedField = 'serial';
@@ -82,12 +89,21 @@ class _HomeScreenState extends State<HomeScreen> {
     final prefs = await SharedPreferences.getInstance();
     final savedUrl = prefs.getString(_prefServerUrl) ?? 'https://10.0.164.2:8000';
     final savedSound = prefs.getBool(_prefSound) ?? true;
+    final savedMode = prefs.getString(_prefScanMode) ?? 'realtime';
     setState(() {
       _serverUrlCtrl.text = savedUrl;
       _soundEnabled = savedSound;
+      _scanMode = savedMode == 'save' ? MobileScanMode.save : MobileScanMode.realtime;
       _api.updateBaseUrl(savedUrl);
     });
     await _refreshState();
+  }
+
+  Future<void> _setScanMode(MobileScanMode mode) async {
+    if (_scanMode == mode) return;
+    setState(() => _scanMode = mode);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefScanMode, mode == MobileScanMode.save ? 'save' : 'realtime');
   }
 
   @override
@@ -308,6 +324,137 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<ScanFeedbackResult> _submitRealtimeScan(String rawValue) async {
+    final val = rawValue.trim();
+    if (val.isEmpty) {
+      return const ScanFeedbackResult(
+        ok: false,
+        trayFull: false,
+        badge: 'ค่าว่าง',
+        code: '',
+        nextSlotText: '-',
+        totalCount: -1,
+        verdict: 'ERROR',
+      );
+    }
+    if (mounted) setState(() => _rtSearching = true);
+    try {
+      final res = await _api.realtimeScan(
+        value: val,
+        field: _selectedField,
+        saveToBatch: _rtSaveToBatch,
+        forceLive: _rtForceLive,
+        headlessSearch: _headlessSearch,
+      );
+      final found = res['found'] == true;
+      final verdict = (res['verdict'] ?? (found ? 'PASS' : 'NOT_FOUND')).toString();
+      final model = (res['model'] ?? '').toString();
+      final tracking = (res['tracking'] ?? '').toString();
+      final latestProc = (res['latest_process'] ?? '').toString();
+      final procCount = (res['process_count'] as num?)?.toInt() ?? 0;
+      final failCount = (res['fail_count'] as num?)?.toInt() ?? 0;
+      final elapsedMs = (res['elapsed_ms'] as num?)?.toInt() ?? 0;
+      final source = (res['source'] ?? 'live').toString();
+      final batchCount = (res['batch_count'] as num?)?.toInt() ?? -1;
+      final savedToBatch = res['saved_to_batch'] == true;
+      final note = (res['note'] ?? '').toString();
+
+      final now = DateTime.now();
+      final hhmmss =
+          '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+      final enriched = <String, dynamic>{
+        ...res,
+        'scanned_at': hhmmss,
+      };
+
+      if (mounted) {
+        setState(() {
+          _rtLatest = enriched;
+          _rtHistory.removeWhere((e) => e['value']?.toString() == val);
+          _rtHistory.insert(0, enriched);
+          if (_rtHistory.length > 60) {
+            _rtHistory.removeRange(60, _rtHistory.length);
+          }
+          if (savedToBatch) {
+            _lastScannedSerial = val;
+          }
+        });
+      }
+
+      if (found && verdict == 'PASS') {
+        await FeedbackService.ok(sound: _soundEnabled);
+      } else {
+        await FeedbackService.error(sound: _soundEnabled);
+      }
+
+      if (savedToBatch || source == 'live' || source == 'mock') {
+        unawaited(_refreshState());
+      }
+
+      final srcLabel = source == 'cache'
+          ? '⚡ ${elapsedMs}ms · จาก DB'
+          : (source == 'mock' ? '🧪 ${elapsedMs}ms · Mock' : '🌐 ${elapsedMs}ms · ค้นสด');
+      final badge = !found
+          ? 'ไม่พบข้อมูล'
+          : (verdict == 'FAIL'
+              ? 'FAIL (สะสม $failCount ครั้ง)'
+              : (failCount > 0 ? 'PASS (เคย Fail $failCount)' : 'PASS ✓'));
+      final subtitle = !found
+          ? (note.isNotEmpty ? note : 'ไม่พบในระบบในช่วงวันที่ที่กำหนด')
+          : [
+              if (model.isNotEmpty) 'Model: $model',
+              if (tracking.isNotEmpty) 'Trk: $tracking',
+            ].join('  ·  ');
+      final detail = !found
+          ? (savedToBatch ? '💾 บันทึกเข้าชุดแล้ว' : '')
+          : [
+              if (latestProc.isNotEmpty) 'ล่าสุด: $latestProc',
+              '$procCount Process',
+              if (savedToBatch) '💾 เก็บเข้าชุดแล้ว',
+            ].join('  ·  ');
+
+      return ScanFeedbackResult(
+        ok: found && verdict == 'PASS',
+        trayFull: false,
+        badge: badge,
+        code: val,
+        nextSlotText: '-',
+        totalCount: batchCount,
+        verdict: verdict,
+        subtitle: subtitle,
+        detailLine: detail,
+        sourceTag: srcLabel,
+      );
+    } catch (e) {
+      await FeedbackService.error(sound: _soundEnabled);
+      var msg = e.toString();
+      if (e is ApiException && e.statusCode == 404) {
+        msg = 'กรุณาอัปเดต TraceFlow Collector บนคอมเป็น v2.4.0 เพื่อใช้โหมดค้นหาสด';
+      }
+      return ScanFeedbackResult(
+        ok: false,
+        trayFull: false,
+        badge: 'ค้นหาไม่สำเร็จ',
+        code: val,
+        nextSlotText: '-',
+        totalCount: -1,
+        verdict: 'ERROR',
+        subtitle: msg,
+        detailLine: '',
+        sourceTag: '⚠ Error',
+      );
+    } finally {
+      if (mounted) setState(() => _rtSearching = false);
+    }
+  }
+
+  Future<ScanFeedbackResult> _handleScannerCode(String rawValue, MobileScanMode mode) {
+    if (mode == MobileScanMode.realtime) {
+      return _submitRealtimeScan(rawValue);
+    }
+    return _submitScan(rawValue);
+  }
+
   Future<void> _openNativeScanner() async {
     if (!_connected) {
       _toast('กรุณาเชื่อมต่อ PC Server ในแท็บตั้งค่าก่อน', isError: true);
@@ -323,7 +470,9 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => NativeScannerScreen(
-          onScanCode: _submitScan,
+          onScanCode: _handleScannerCode,
+          initialMode: _scanMode,
+          onModeChanged: (m) => _setScanMode(m),
           initialNextSlot: 'TRAY $nextTray · ตัวที่ $nextSlot',
           initialCount: count,
           soundEnabled: _soundEnabled,
@@ -464,7 +613,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
-                          'v1.3',
+                          'v1.4',
                           style: TextStyle(
                             color: Color(0xFF0369A1),
                             fontSize: 10.5,
@@ -633,7 +782,336 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ---- TAB 1: SCAN --------------------------------------------------
+  // ---- TAB 1: SCAN (2 โหมด: สแกน & ค้นหาสด / สแกน & เก็บไว้) -------
+
+  void _openHistoryForRealtime(Map<String, dynamic> rt) {
+    final item = rt['item'] as Map<String, dynamic>?;
+    if (item == null) {
+      _toast('ไม่มีประวัติ Process สำหรับรายการนี้');
+      return;
+    }
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => HistoryBottomSheet(item: item),
+    );
+  }
+
+  Widget _buildScanModeSwitcher(BuildContext context, int batchCount) {
+    final theme = Theme.of(context);
+    final isRt = _scanMode == MobileScanMode.realtime;
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () => _setScanMode(MobileScanMode.realtime),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: isRt
+                      ? const LinearGradient(colors: [Color(0xFF059669), Color(0xFF10B981)])
+                      : null,
+                  boxShadow: isRt
+                      ? [
+                          BoxShadow(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.28),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.bolt_rounded,
+                      size: 18,
+                      color: isRt ? Colors.white : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        'สแกน & ค้นหาสด',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                          color: isRt ? Colors.white : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => _setScanMode(MobileScanMode.save),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: !isRt
+                      ? const LinearGradient(colors: [Color(0xFF0284C7), Color(0xFF0EA5E9)])
+                      : null,
+                  boxShadow: !isRt
+                      ? [
+                          BoxShadow(
+                            color: const Color(0xFF0284C7).withValues(alpha: 0.28),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.inventory_2_rounded,
+                      size: 17,
+                      color: !isRt ? Colors.white : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        batchCount > 0 ? 'สแกน & เก็บไว้ ($batchCount)' : 'สแกน & เก็บไว้',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                          color: !isRt ? Colors.white : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRealtimeHeroCard(BuildContext context) {
+    final rt = _rtLatest;
+    if (rt == null) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF047857), Color(0xFF059669), Color(0xFF10B981)],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF10B981).withValues(alpha: 0.28),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.asset('assets/logo.png', width: 20, height: 20, fit: BoxFit.cover),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'โหมดเรียลไทม์ (สแกนปุ๊บรู้ผลปั๊บ)',
+                  style: TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'พร้อมสแกนค้นหาสด',
+              style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'เปิดกล้องหรือยิงปืน Bluetooth — แอปจะดึง Model, Tracking, Process ล่าสุด และสถานะ PASS / FAIL ขึ้นมาทันที',
+              style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.35),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final found = rt['found'] == true;
+    final verdict = (rt['verdict'] ?? (found ? 'PASS' : 'NOT_FOUND')).toString();
+    final sn = (rt['value'] ?? '-').toString();
+    final model = (rt['model'] ?? '').toString();
+    final tracking = (rt['tracking'] ?? '').toString();
+    final latestProc = (rt['latest_process'] ?? '').toString();
+    final procCount = (rt['process_count'] as num?)?.toInt() ?? 0;
+    final failCount = (rt['fail_count'] as num?)?.toInt() ?? 0;
+    final elapsedMs = (rt['elapsed_ms'] as num?)?.toInt() ?? 0;
+    final source = (rt['source'] ?? 'live').toString();
+    final note = (rt['note'] ?? '').toString();
+    final saved = rt['saved_to_batch'] == true || rt['already_in_batch'] == true;
+
+    final List<Color> gradColors = !found
+        ? const [Color(0xFFB45309), Color(0xFFD97706), Color(0xFFF59E0B)]
+        : (verdict == 'FAIL'
+            ? const [Color(0xFF991B1B), Color(0xFFDC2626), Color(0xFFEF4444)]
+            : const [Color(0xFF047857), Color(0xFF059669), Color(0xFF10B981)]);
+
+    final srcText = source == 'cache'
+        ? '⚡ ${elapsedMs}ms · DB'
+        : (source == 'mock' ? '🧪 ${elapsedMs}ms · Mock' : '🌐 ${elapsedMs}ms · สด');
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: gradColors,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: gradColors[1].withValues(alpha: 0.30),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: Colors.white38),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      !found
+                          ? Icons.help_outline_rounded
+                          : (verdict == 'FAIL' ? Icons.cancel_rounded : Icons.check_circle_rounded),
+                      color: Colors.white,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      !found
+                          ? 'ไม่พบข้อมูล'
+                          : (verdict == 'FAIL'
+                              ? 'FAIL (สะสม $failCount ครั้ง)'
+                              : (failCount > 0 ? 'PASS (เคย Fail $failCount)' : 'PASS')),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Text(
+                srcText,
+                style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            sn,
+            style: const TextStyle(
+              color: Colors.white,
+              fontFamily: 'monospace',
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (!found)
+            Text(
+              note.isNotEmpty ? note : 'ไม่พบข้อมูลในระบบในช่วงวันที่ที่กำหนด',
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            )
+          else ...[
+            Text(
+              'Model: ${model.isNotEmpty ? model : "-"}  ·  Tracking: ${tracking.isNotEmpty ? tracking : "-"}',
+              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              'Process ล่าสุด: ${latestProc.isNotEmpty ? latestProc : "-"}  ·  ทั้งหมด $procCount Process',
+              style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (found && rt['item'] != null)
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: gradColors[0],
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => _openHistoryForRealtime(rt),
+                  icon: const Icon(Icons.history_rounded, size: 17),
+                  label: const Text('ดูประวัติ Process'),
+                ),
+              if (found && rt['item'] != null) const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white.withValues(alpha: 0.22),
+                  foregroundColor: Colors.white,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: saved
+                    ? null
+                    : () async {
+                        final res = await _submitScan(sn);
+                        _toast(res.badge, isSuccess: res.ok, isError: !res.ok);
+                        if (res.ok && mounted) {
+                          setState(() {
+                            rt['saved_to_batch'] = true;
+                          });
+                        }
+                      },
+                icon: Icon(saved ? Icons.check_rounded : Icons.add_box_outlined, size: 17),
+                label: Text(saved ? 'อยู่ในชุดแล้ว' : 'เก็บลงชุด'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildScanTab(BuildContext context) {
     final theme = Theme.of(context);
@@ -649,388 +1127,644 @@ class _HomeScreenState extends State<HomeScreen> {
     final inCurrent = count == 0 ? 0 : ((count - 1) % traySize) + 1;
     final curTrayNum = count == 0 ? 1 : ((count - 1) ~/ traySize) + 1;
     final progress = (inCurrent / traySize).clamp(0.0, 1.0);
+    final isRt = _scanMode == MobileScanMode.realtime;
 
     return RefreshIndicator(
       onRefresh: () => _refreshState(),
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Hero Tray Card (Clean Sky-Blue Minimal)
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF0284C7), Color(0xFF0EA5E9), Color(0xFF38BDF8)],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.28),
-                  blurRadius: 22,
-                  offset: const Offset(0, 10),
+          // 1) สวิตช์เลือก 2 โหมดหลัก: สแกน & ค้นหาสด vs สแกน & เก็บไว้
+          _buildScanModeSwitcher(context, count),
+          const SizedBox(height: 12),
+
+          if (isRt) ...[
+            // ---- โหมดที่ 1: สแกน & ค้นหาเรียลไทม์ ----
+            _buildRealtimeHeroCard(context),
+            const SizedBox(height: 14),
+
+            // Primary Camera CTA (Emerald Realtime Pill)
+            Container(
+              height: 58,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF059669), Color(0xFF10B981)],
                 ),
-              ],
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF059669).withValues(alpha: 0.28),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                ),
+                onPressed: _openNativeScanner,
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 25),
+                label: const Text(
+                  'เปิดกล้องสแกน + ค้นหาเรียลไทม์',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                ),
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+
+            const SizedBox(height: 12),
+
+            // Manual / Bluetooth Gun Real-Time Input + Option Chips
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: Image.asset('assets/logo.png', width: 18, height: 18, fit: BoxFit.cover),
+                        Expanded(
+                          child: TextField(
+                            controller: _scanCtrl,
+                            style: const TextStyle(fontFamily: 'monospace'),
+                            decoration: const InputDecoration(
+                              hintText: 'ยิง Bluetooth Gun หรือพิมพ์ Serial เพื่อค้นหาสด...',
+                              isDense: true,
                             ),
-                            const SizedBox(width: 6),
-                            const Text(
-                              'ตำแหน่งถัดไปในถาด',
-                              style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'TRAY $nextTray · ตัวที่ $nextSlot',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
+                            onSubmitted: (val) async {
+                              if (val.trim().isEmpty || _rtSearching) return;
+                              final res = await _submitRealtimeScan(val);
+                              _scanCtrl.clear();
+                              _toast(
+                                '${res.code}: ${res.badge}',
+                                isSuccess: res.ok,
+                                isError: !res.ok,
+                              );
+                            },
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+                          onPressed: _rtSearching
+                              ? null
+                              : () async {
+                                  final val = _scanCtrl.text;
+                                  if (val.trim().isEmpty) return;
+                                  final res = await _submitRealtimeScan(val);
+                                  _scanCtrl.clear();
+                                  _toast(
+                                    '${res.code}: ${res.badge}',
+                                    isSuccess: res.ok,
+                                    isError: !res.ok,
+                                  );
+                                },
+                          child: _rtSearching
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Text('ค้นหาสด'),
                         ),
                       ],
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.20),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white30),
-                      ),
-                      child: Column(
-                        children: [
-                          Text(
-                            '$count',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontFamily: 'monospace',
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
+                    const SizedBox(height: 11),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        FilterChip(
+                          label: const Text('💾 เก็บลงชุดไปด้วย'),
+                          selected: _rtSaveToBatch,
+                          onSelected: (v) => setState(() => _rtSaveToBatch = v),
+                        ),
+                        FilterChip(
+                          label: const Text('🔄 ดึงเว็บสดทุกครั้ง'),
+                          selected: _rtForceLive,
+                          onSelected: (v) => setState(() => _rtForceLive = v),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final entry in const [
+                          ('serial', 'Serial'),
+                          ('panelSerial', 'Panel'),
+                          ('serialAssy', 'Assy'),
+                        ])
+                          ChoiceChip(
+                            label: Text(entry.$2),
+                            selected: _selectedField == entry.$1,
+                            onSelected: (_) => setState(() => _selectedField = entry.$1),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Real-Time History List
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'ประวัติสแกนค้นหาสด (${_rtHistory.length})',
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                        ),
+                        if (_rtHistory.isNotEmpty)
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _rtHistory.clear();
+                              _rtLatest = null;
+                            }),
+                            child: const Text('ล้างประวัติ'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (_rtHistory.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 22),
+                        child: Center(
+                          child: Text('ยังไม่มีประวัติ — สแกนเพื่อดูผล PASS / FAIL แบบเรียลไทม์ทันที'),
+                        ),
+                      )
+                    else
+                      ..._rtHistory.map((rt) {
+                        final found = rt['found'] == true;
+                        final verdict = (rt['verdict'] ?? (found ? 'PASS' : 'NOT_FOUND')).toString();
+                        final sn = (rt['value'] ?? '-').toString();
+                        final model = (rt['model'] ?? '').toString();
+                        final latestProc = (rt['latest_process'] ?? '').toString();
+                        final scannedAt = (rt['scanned_at'] ?? '').toString();
+                        final badgeBg = !found
+                            ? const Color(0xFFFEF3C7)
+                            : (verdict == 'FAIL' ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7));
+                        final badgeFg = !found
+                            ? const Color(0xFFB45309)
+                            : (verdict == 'FAIL' ? const Color(0xFFB91C1C) : const Color(0xFF15803D));
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            setState(() => _rtLatest = rt);
+                            if (found && rt['item'] != null) {
+                              _openHistoryForRealtime(rt);
+                            }
+                          },
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 7),
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerLowest,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: badgeBg,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    !found ? 'ไม่พบ' : verdict,
+                                    style: TextStyle(
+                                      color: badgeFg,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        sn,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      Text(
+                                        found
+                                            ? '${model.isNotEmpty ? model : "-"} · ${latestProc.isNotEmpty ? latestProc : "-"}'
+                                            : (rt['note']?.toString() ?? 'ไม่พบข้อมูล'),
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(scannedAt, style: theme.textTheme.bodySmall),
+                              ],
                             ),
                           ),
-                          const Text('รายการ', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                        ],
-                      ),
-                    ),
+                        );
+                      }),
                   ],
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'TRAY $curTrayNum: $inCurrent / $traySize ตัว ($trayName)',
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                    Text(
-                      '${(progress * 100).round()}%',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 7,
-                    backgroundColor: Colors.white24,
-                    valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
-                ),
-                if (count > 0) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: const Color(0xFF0284C7),
-                        ),
-                        onPressed: () {
-                          setState(() => _tabIndex = 2);
-                          _autoTabKey.currentState?.refresh();
-                        },
-                        icon: const Icon(Icons.bolt_rounded, size: 17),
-                        label: const Text('ไป Auto'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonalIcon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white.withValues(alpha: 0.22),
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: () => setState(() => _tabIndex = 1),
-                        icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-                        label: Text('ค้นหา $count ตัว'),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          // Primary Native Camera Scanner CTA (Elevated Sky Pill)
-          Container(
-            height: 58,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              gradient: const LinearGradient(
-                colors: [Color(0xFF0284C7), Color(0xFF0EA5E9)],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF0284C7).withValues(alpha: 0.28),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              ),
-              onPressed: _openNativeScanner,
-              icon: const Icon(Icons.qr_code_scanner_rounded, size: 25),
-              label: const Text(
-                'เปิดกล้องสแกนบาร์โค้ด (เสียง + สั่น)',
-                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
               ),
             ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Manual / Bluetooth Input Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(15),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _scanCtrl,
-                          style: const TextStyle(fontFamily: 'monospace'),
-                          decoration: const InputDecoration(
-                            hintText: 'พิมพ์หรือยิง Bluetooth Gun...',
-                            isDense: true,
-                          ),
-                          onSubmitted: (val) async {
-                            final res = await _submitScan(val);
-                            if (res.ok) _scanCtrl.clear();
-                            _toast(res.badge, isSuccess: res.ok, isError: !res.ok);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: () async {
-                          final res = await _submitScan(_scanCtrl.text);
-                          if (res.ok) _scanCtrl.clear();
-                          _toast(res.badge, isSuccess: res.ok, isError: !res.ok);
-                        },
-                        child: const Text('เพิ่ม'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  // Tray selector chips
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: sizes.entries.map((e) {
-                      final selected = e.key == trayName;
-                      return ChoiceChip(
-                        label: Text('${e.key} (${e.value} ตัว/ถาด)'),
-                        selected: selected,
-                        onSelected: (_) async {
-                          try {
-                            final updated = await _api.updateSettings({'tray': e.key});
-                            _applySnapshot(updated);
-                          } catch (err) {
-                            _toast(err.toString(), isError: true);
-                          }
-                        },
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 12),
-                  // Modern 4-Column Quick Action Tiles
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _quickActionTile(
-                          icon: Icons.undo_rounded,
-                          label: 'Undo',
-                          color: const Color(0xFF0284C7),
-                          bgColor: const Color(0xFFE0F2FE),
-                          onTap: () async {
-                            try {
-                              final res = await _api.undoScan();
-                              _toast('Undo: ลบ ${res['removed']} แล้ว', isSuccess: true);
-                              await _refreshState();
-                            } catch (e) {
-                              _toast(e.toString(), isError: true);
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _quickActionTile(
-                          icon: Icons.content_paste_rounded,
-                          label: 'วางเลข',
-                          color: const Color(0xFF0284C7),
-                          bgColor: const Color(0xFFE0F2FE),
-                          onTap: _openPasteDialog,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _quickActionTile(
-                          icon: Icons.upload_file_rounded,
-                          label: 'ไฟล์ .txt',
-                          color: const Color(0xFF059669),
-                          bgColor: const Color(0xFFECFDF5),
-                          onTap: _pickAndUploadTxt,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _quickActionTile(
-                          icon: Icons.delete_outline_rounded,
-                          label: 'ชุดใหม่',
-                          color: const Color(0xFFDC2626),
-                          bgColor: const Color(0xFFFEF2F2),
-                          onTap: () async {
-                            try {
-                              await _api.clearBatch();
-                              setState(() => _lastScannedSerial = '');
-                              _toast('เริ่มชุดใหม่แล้ว');
-                              await _refreshState();
-                            } catch (e) {
-                              _toast(e.toString(), isError: true);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
+          ] else ...[
+            // ---- โหมดที่ 2: สแกน & เก็บไว้ในชุด (นับถาดอัตโนมัติ) ----
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF0284C7), Color(0xFF0EA5E9), Color(0xFF38BDF8)],
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.28),
+                    blurRadius: 22,
+                    offset: const Offset(0, 10),
                   ),
                 ],
               ),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Batch List
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'รายการในชุดปัจจุบัน',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                      ),
-                      Text('$count ตัว', style: theme.textTheme.bodySmall),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  if (items.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 22),
-                      child: Center(
-                        child: Text('ยังไม่มีรายการ — กด "เปิดกล้องสแกนบาร์โค้ด" เพื่อเริ่มต้น'),
-                      ),
-                    )
-                  else
-                    ...items.reversed.take(80).map((item) {
-                      final sn = item['number'].toString();
-                      final isLatest = sn == _lastScannedSerial;
-                      final status = item['status'].toString();
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 7),
-                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-                        decoration: BoxDecoration(
-                          color: isLatest
-                              ? const Color(0xFFDCFCE7)
-                              : theme.colorScheme.surfaceContainerLowest,
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(
-                            color: isLatest
-                                ? const Color(0xFF15803D)
-                                : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: Image.asset('assets/logo.png', width: 18, height: 18, fit: BoxFit.cover),
+                              ),
+                              const SizedBox(width: 6),
+                              const Text(
+                                'ตำแหน่งถัดไปในถาด (เก็บไว้ในชุด)',
+                                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ],
                           ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'TRAY $nextTray · ตัวที่ $nextSlot',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.20),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.white30),
                         ),
-                        child: Row(
+                        child: Column(
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.surface,
-                                borderRadius: BorderRadius.circular(7),
-                                border: Border.all(color: theme.colorScheme.outlineVariant),
-                              ),
-                              child: Text(
-                                'T${item['tray']}-${item['slot'].toString().padLeft(2, '0')}',
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 11.5,
-                                ),
+                            Text(
+                              '$count',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontFamily: 'monospace',
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                sn,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                            _StatusPill(status: status),
+                            const Text('รายการ', style: TextStyle(color: Colors.white70, fontSize: 11)),
                           ],
                         ),
-                      );
-                    }),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'TRAY $curTrayNum: $inCurrent / $traySize ตัว ($trayName)',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                      Text(
+                        '${(progress * 100).round()}%',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 7,
+                      backgroundColor: Colors.white24,
+                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                  if (count > 0) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: const Color(0xFF0284C7),
+                          ),
+                          onPressed: () {
+                            setState(() => _tabIndex = 2);
+                            _autoTabKey.currentState?.refresh();
+                          },
+                          icon: const Icon(Icons.bolt_rounded, size: 17),
+                          label: const Text('ไป Auto'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white.withValues(alpha: 0.22),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => setState(() => _tabIndex = 1),
+                          icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+                          label: Text('ค้นหา $count ตัว'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
-          ),
+
+            const SizedBox(height: 14),
+
+            // Primary Native Camera Scanner CTA (Elevated Sky Pill)
+            Container(
+              height: 58,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF0284C7), Color(0xFF0EA5E9)],
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF0284C7).withValues(alpha: 0.28),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                ),
+                onPressed: _openNativeScanner,
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 25),
+                label: const Text(
+                  'เปิดกล้องสแกนเก็บเข้าชุด (เสียง + สั่น)',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Manual / Bluetooth Input Card
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _scanCtrl,
+                            style: const TextStyle(fontFamily: 'monospace'),
+                            decoration: const InputDecoration(
+                              hintText: 'พิมพ์หรือยิง Bluetooth Gun เพื่อเก็บไว้...',
+                              isDense: true,
+                            ),
+                            onSubmitted: (val) async {
+                              final res = await _submitScan(val);
+                              if (res.ok) _scanCtrl.clear();
+                              _toast(res.badge, isSuccess: res.ok, isError: !res.ok);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: () async {
+                            final res = await _submitScan(_scanCtrl.text);
+                            if (res.ok) _scanCtrl.clear();
+                            _toast(res.badge, isSuccess: res.ok, isError: !res.ok);
+                          },
+                          child: const Text('เก็บไว้'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    // Tray selector chips
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: sizes.entries.map((e) {
+                        final selected = e.key == trayName;
+                        return ChoiceChip(
+                          label: Text('${e.key} (${e.value} ตัว/ถาด)'),
+                          selected: selected,
+                          onSelected: (_) async {
+                            try {
+                              final updated = await _api.updateSettings({'tray': e.key});
+                              _applySnapshot(updated);
+                            } catch (err) {
+                              _toast(err.toString(), isError: true);
+                            }
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    // Modern 4-Column Quick Action Tiles
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _quickActionTile(
+                            icon: Icons.undo_rounded,
+                            label: 'Undo',
+                            color: const Color(0xFF0284C7),
+                            bgColor: const Color(0xFFE0F2FE),
+                            onTap: () async {
+                              try {
+                                final res = await _api.undoScan();
+                                _toast('Undo: ลบ ${res['removed']} แล้ว', isSuccess: true);
+                                await _refreshState();
+                              } catch (e) {
+                                _toast(e.toString(), isError: true);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _quickActionTile(
+                            icon: Icons.content_paste_rounded,
+                            label: 'วางเลข',
+                            color: const Color(0xFF0284C7),
+                            bgColor: const Color(0xFFE0F2FE),
+                            onTap: _openPasteDialog,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _quickActionTile(
+                            icon: Icons.upload_file_rounded,
+                            label: 'ไฟล์ .txt',
+                            color: const Color(0xFF059669),
+                            bgColor: const Color(0xFFECFDF5),
+                            onTap: _pickAndUploadTxt,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _quickActionTile(
+                            icon: Icons.delete_outline_rounded,
+                            label: 'ชุดใหม่',
+                            color: const Color(0xFFDC2626),
+                            bgColor: const Color(0xFFFEF2F2),
+                            onTap: () async {
+                              try {
+                                await _api.clearBatch();
+                                setState(() => _lastScannedSerial = '');
+                                _toast('เริ่มชุดใหม่แล้ว');
+                                await _refreshState();
+                              } catch (e) {
+                                _toast(e.toString(), isError: true);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Batch List
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'รายการที่เก็บไว้ในชุดปัจจุบัน',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                        ),
+                        Text('$count ตัว', style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (items.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 22),
+                        child: Center(
+                          child: Text('ยังไม่มีรายการ — กด "เปิดกล้องสแกนเก็บเข้าชุด" เพื่อเริ่มต้น'),
+                        ),
+                      )
+                    else
+                      ...items.reversed.take(80).map((item) {
+                        final sn = item['number'].toString();
+                        final isLatest = sn == _lastScannedSerial;
+                        final status = item['status'].toString();
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 7),
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: isLatest
+                                ? const Color(0xFFDCFCE7)
+                                : theme.colorScheme.surfaceContainerLowest,
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(
+                              color: isLatest
+                                  ? const Color(0xFF15803D)
+                                  : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.surface,
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(color: theme.colorScheme.outlineVariant),
+                                ),
+                                child: Text(
+                                  'T${item['tray']}-${item['slot'].toString().padLeft(2, '0')}',
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  sn,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                              _StatusPill(status: status),
+                            ],
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
