@@ -51,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
   MobileScanMode _scanMode = MobileScanMode.realtime;
   bool _rtSaveToBatch = false;
   bool _rtForceLive = false;
+  bool _rtOpenWeb = true;
   bool _rtSearching = false;
   Map<String, dynamic>? _rtLatest;
   final List<Map<String, dynamic>> _rtHistory = [];
@@ -343,8 +344,9 @@ class _HomeScreenState extends State<HomeScreen> {
         value: val,
         field: _selectedField,
         saveToBatch: _rtSaveToBatch,
-        forceLive: _rtForceLive,
-        headlessSearch: _headlessSearch,
+        forceLive: _rtForceLive || _rtOpenWeb,
+        headlessSearch: _rtOpenWeb ? false : _headlessSearch,
+        openWeb: _rtOpenWeb,
       );
       final found = res['found'] == true;
       final verdict = (res['verdict'] ?? (found ? 'PASS' : 'NOT_FOUND')).toString();
@@ -613,7 +615,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
-                          'v2.4.2',
+                          'v2.5.0',
                           style: TextStyle(
                             color: Color(0xFF0369A1),
                             fontSize: 10.5,
@@ -1072,7 +1074,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
           const SizedBox(height: 12),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               if (found && rt['item'] != null)
                 FilledButton.icon(
@@ -1085,7 +1089,28 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: const Icon(Icons.history_rounded, size: 17),
                   label: const Text('ดูประวัติ Process'),
                 ),
-              if (found && rt['item'] != null) const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white.withValues(alpha: 0.24),
+                  foregroundColor: Colors.white,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: _rtSearching
+                    ? null
+                    : () async {
+                        if (mounted) setState(() => _rtSearching = true);
+                        try {
+                          await _api.openWebForSerial(value: sn, field: _selectedField);
+                          _toast('🌐 เปิดหน้าเว็บ MES สำหรับ $sn บนจอคอมแล้ว', isSuccess: true);
+                        } catch (e) {
+                          _toast('เปิดหน้าเว็บไม่สำเร็จ: $e', isError: true);
+                        } finally {
+                          if (mounted) setState(() => _rtSearching = false);
+                        }
+                      },
+                icon: const Icon(Icons.open_in_browser_rounded, size: 17),
+                label: const Text('เปิดหน้าเว็บดู'),
+              ),
               FilledButton.tonalIcon(
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white.withValues(alpha: 0.22),
@@ -1236,6 +1261,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       spacing: 8,
                       runSpacing: 6,
                       children: [
+                        FilterChip(
+                          label: const Text('🌐 เปิดหน้าเว็บดูบนคอม'),
+                          selected: _rtOpenWeb,
+                          onSelected: (v) => setState(() => _rtOpenWeb = v),
+                        ),
                         FilterChip(
                           label: const Text('💾 เก็บลงชุดไปด้วย'),
                           selected: _rtSaveToBatch,
@@ -2335,7 +2365,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'TraceFlow Mobile v2.4.2',
+                        'TraceFlow Mobile v2.5.0',
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
                       ),
                       const SizedBox(height: 2),

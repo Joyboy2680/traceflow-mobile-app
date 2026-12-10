@@ -116,13 +116,14 @@ class TraceFlowApiClient {
     return _decodeJson(res);
   }
 
-  /// สแกนและค้นหาแบบเรียลไทม์ (คืนผล PASS/FAIL/Model/Tracking/Process ทันที)
+  /// สแกนและค้นหาแบบเรียลไทม์ (คืนผล PASS/FAIL/Model/Tracking/Process ทันที และสั่งเปิดหน้าเว็บ MES บนคอมได้)
   Future<Map<String, dynamic>> realtimeScan({
     required String value,
     String field = 'serial',
     bool saveToBatch = false,
     bool forceLive = false,
     bool headlessSearch = true,
+    bool openWeb = false,
   }) async {
     final res = await _client
         .post(
@@ -132,11 +133,31 @@ class TraceFlowApiClient {
             'value': value,
             'field': field,
             'save_to_batch': saveToBatch,
-            'force_live': forceLive,
-            'headless_search': headlessSearch,
+            'force_live': forceLive || openWeb,
+            'headless_search': openWeb ? false : headlessSearch,
+            'open_web': openWeb,
           }),
         )
-        .timeout(const Duration(seconds: 45));
+        .timeout(const Duration(seconds: 60));
+    return _decodeJson(res);
+  }
+
+  /// สั่งเปิดหน้าเว็บ MES บน Chrome จอคอมสำหรับ Serial ที่เลือกทันที
+  Future<Map<String, dynamic>> openWebForSerial({
+    required String value,
+    String field = 'serial',
+  }) async {
+    final res = await _client
+        .post(
+          _uri('/api/realtime/open-web'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'value': value,
+            'field': field,
+            'open_web': true,
+          }),
+        )
+        .timeout(const Duration(seconds: 60));
     return _decodeJson(res);
   }
 
