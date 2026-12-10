@@ -615,7 +615,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
-                          'v2.5.0',
+                          'v2.5.1',
                           style: TextStyle(
                             color: Color(0xFF0369A1),
                             fontSize: 10.5,
@@ -726,6 +726,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   api: _api,
                   connected: _connected,
                   batchCount: (_snapshot?['batch']?['count'] as num?)?.toInt() ?? 0,
+                  soundEnabled: _soundEnabled,
+                  onToggleSound: () => setState(() => _soundEnabled = !_soundEnabled),
                   onToast: _toast,
                   onRunningChanged: (running) {
                     if (mounted && _autoRunning != running) {
@@ -2365,7 +2367,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'TraceFlow Mobile v2.5.0',
+                        'TraceFlow Mobile v2.5.1',
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
                       ),
                       const SizedBox(height: 2),

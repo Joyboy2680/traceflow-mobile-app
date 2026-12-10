@@ -276,12 +276,14 @@ class TraceFlowApiClient {
     required String tracking,
     required String judge,
     required bool verify,
+    List<String>? serials,
   }) async {
     final res = await _client
         .post(
           _uri('/api/auto/trace-record'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
+            if (serials != null && serials.isNotEmpty) 'serials': serials,
             'tracking': tracking,
             'judge': judge,
             'verify': verify,
@@ -296,12 +298,14 @@ class TraceFlowApiClient {
     required String position,
     required String defect,
     required String action,
+    List<String>? serials,
   }) async {
     final res = await _client
         .post(
           _uri('/api/auto/rework'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
+            if (serials != null && serials.isNotEmpty) 'serials': serials,
             'error_msg': errorMsg,
             'position': position,
             'defect': defect,
@@ -317,12 +321,14 @@ class TraceFlowApiClient {
     required String cancelMode,
     required bool tryNext,
     required bool stopAfterOne,
+    List<String>? serials,
   }) async {
     final res = await _client
         .post(
           _uri('/api/auto/cancel-sn'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
+            if (serials != null && serials.isNotEmpty) 'serials': serials,
             'start_process': startProcess,
             'cancel_mode': cancelMode,
             'try_next': tryNext,
@@ -333,12 +339,14 @@ class TraceFlowApiClient {
     return _decodeJson(res);
   }
 
-  Future<Map<String, dynamic>> startAutoAnalysis() async {
+  Future<Map<String, dynamic>> startAutoAnalysis({List<String>? serials}) async {
     final res = await _client
         .post(
           _uri('/api/auto/analysis'),
           headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({}),
+          body: jsonEncode({
+            if (serials != null && serials.isNotEmpty) 'serials': serials,
+          }),
         )
         .timeout(const Duration(seconds: 12));
     return _decodeJson(res);

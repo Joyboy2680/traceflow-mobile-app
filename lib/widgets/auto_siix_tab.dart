@@ -6,12 +6,16 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../services/api_client.dart';
+import '../services/feedback_service.dart';
+import 'scanner_sheet.dart';
 
-/// แท็บ Auto SIIX ครบทั้ง 4 โหมด (สั่งรันบน PC Server และโหลดไฟล์ผลลัพธ์ได้จากมือถือ)
+/// แท็บ Auto SIIX ครบทั้ง 4 โหมด (สแกนบาร์โค้ดเลือก Serial ในหน้านี้ได้ทันที + สั่งรันบน PC Server)
 class AutoSiixTab extends StatefulWidget {
   final TraceFlowApiClient api;
   final bool connected;
   final int batchCount;
+  final bool soundEnabled;
+  final VoidCallback? onToggleSound;
   final void Function(String msg, {bool isError, bool isSuccess}) onToast;
   final ValueChanged<bool> onRunningChanged;
 
@@ -20,6 +24,8 @@ class AutoSiixTab extends StatefulWidget {
     required this.api,
     required this.connected,
     required this.batchCount,
+    this.soundEnabled = true,
+    this.onToggleSound,
     required this.onToast,
     required this.onRunningChanged,
   });
@@ -66,6 +72,11 @@ class AutoSiixTabState extends State<AutoSiixTab> {
   bool _cancelTryNext = true;
   bool _cancelStopOne = false;
 
+  // สแกน / เลือก Serial ในหน้า Auto โดยตรง (ใช้ได้ทั้ง Cancel SN และทุกโหมด Auto)
+  final _autoScanCtrl = TextEditingController();
+  final List<String> _scannedSerials = [];
+  final Set<String> _selectedSerials = {};
+
   @override
   void initState() {
     super.initState();
@@ -88,7 +99,89 @@ class AutoSiixTabState extends State<AutoSiixTab> {
     _trackingCtrl.dispose();
     _rwErrCtrl.dispose();
     _rwPosCtrl.dispose();
+    _autoScanCtrl.dispose();
     super.dispose();
+  }
+
+  Future<ScanFeedbackResult> _addScannedSerial(String rawCode) async {
+    final code = rawCode.trim();
+    if (code.isEmpty) {
+      return const ScanFeedbackResult(
+        ok: false,
+        trayFull: false,
+        badge: 'ค่าว่าง',
+        code: '',
+        nextSlotText: '-',
+        totalCount: 0,
+      );
+    }
+    if (_scannedSerials.contains(code)) {
+      await FeedbackService.error(sound: widget.soundEnabled);
+      return ScanFeedbackResult(
+        ok: false,
+        trayFull: false,
+        badge: 'สแกนซ้ำแล้ว (#${_scannedSerials.indexOf(code) + 1})',
+        code: code,
+        nextSlotText: 'คิว Auto ${_scannedSerials.length} ตัว',
+        totalCount: _scannedSerials.length,
+      );
+    }
+    if (mounted) {
+      setState(() {
+        _scannedSerials.add(code);
+        _selectedSerials.add(code);
+      });
+    }
+    await FeedbackService.ok(sound: widget.soundEnabled);
+    return ScanFeedbackResult(
+      ok: true,
+      trayFull: false,
+      badge: 'เพิ่มเข้าคิว Auto (#${_scannedSerials.length})',
+      code: code,
+      nextSlotText: 'คิว Auto ${_scannedSerials.length} ตัว',
+      totalCount: _scannedSerials.length,
+    );
+  }
+
+  Future<void> _openAutoScanner() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => NativeScannerScreen(
+          initialMode: MobileScanMode.save,
+          initialNextSlot: 'คิว Auto ${_scannedSerials.length} ตัว',
+          initialCount: _scannedSerials.length,
+          soundEnabled: widget.soundEnabled,
+          onToggleSound: widget.onToggleSound ?? () {},
+          onScanCode: (code, _) => _addScannedSerial(code),
+        ),
+      ),
+    );
+  }
+
+  void _addManualAutoSerial(String raw) {
+    final lines = raw
+        .split(RegExp(r'[\r\n,;]+'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return;
+    var added = 0;
+    setState(() {
+      for (final sn in lines) {
+        if (!_scannedSerials.contains(sn)) {
+          _scannedSerials.add(sn);
+          _selectedSerials.add(sn);
+          added++;
+        }
+      }
+    });
+    _autoScanCtrl.clear();
+    if (added > 0) {
+      widget.onToast('เพิ่ม $added Serial เข้าคิว Auto แล้ว', isSuccess: true);
+    } else {
+      widget.onToast('Serial ซ้ำกับที่มีอยู่ในคิวแล้ว', isError: true);
+    }
   }
 
   Future<void> refresh({bool silent = true}) async {
@@ -169,6 +262,12 @@ class AutoSiixTabState extends State<AutoSiixTab> {
       widget.onToast('กรุณาเชื่อมต่อ PC Server ในแท็บตั้งค่าก่อน', isError: true);
       return;
     }
+    final chosenSerials = _scannedSerials.where(_selectedSerials.contains).toList();
+    if (_scannedSerials.isNotEmpty && chosenSerials.isEmpty) {
+      widget.onToast('กรุณาติ๊กเลือก Serial อย่างน้อย 1 ตัว หรือกดล้างคิว', isError: true);
+      return;
+    }
+    final sendSerials = chosenSerials.isNotEmpty ? chosenSerials : null;
     setState(() => _submitting = true);
     try {
       Map<String, dynamic> res;
@@ -177,6 +276,7 @@ class AutoSiixTabState extends State<AutoSiixTab> {
           tracking: _trackingCtrl.text.trim(),
           judge: _traceJudge,
           verify: _traceVerify,
+          serials: sendSerials,
         );
       } else if (_mode == 'rework') {
         res = await widget.api.startAutoRework(
@@ -184,6 +284,7 @@ class AutoSiixTabState extends State<AutoSiixTab> {
           position: _rwPosCtrl.text.trim(),
           defect: _rwDefect,
           action: _rwAction,
+          serials: sendSerials,
         );
       } else if (_mode == 'cancel') {
         res = await widget.api.startAutoCancelSn(
@@ -191,9 +292,10 @@ class AutoSiixTabState extends State<AutoSiixTab> {
           cancelMode: _cancelMode,
           tryNext: _cancelTryNext,
           stopAfterOne: _cancelStopOne,
+          serials: sendSerials,
         );
       } else {
-        res = await widget.api.startAutoAnalysis();
+        res = await widget.api.startAutoAnalysis(serials: sendSerials);
       }
       widget.onToast(
         'เริ่มโหมด ${res['mode']} (${res['total']} Serial)',
@@ -256,12 +358,168 @@ class AutoSiixTabState extends State<AutoSiixTab> {
     final logs = (job['logs'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final files = (_state?['files'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final batchCount = (_state?['batch_count'] as num?)?.toInt() ?? widget.batchCount;
+    final selectedCount = _scannedSerials.where(_selectedSerials.contains).length;
+    final badgeLabel = _scannedSerials.isNotEmpty
+        ? 'เลือก $selectedCount/${_scannedSerials.length} ตัว (หน้า Auto)'
+        : '$batchCount Serial จากแท็บสแกน';
 
     return RefreshIndicator(
       onRefresh: () => refresh(silent: false),
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          // 1) การ์ดสแกนและเลือก Serial ในหน้า Auto โดยตรง
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.qr_code_scanner_rounded, size: 20, color: Color(0xFF0284C7)),
+                          SizedBox(width: 7),
+                          Text(
+                            'สแกน / เลือก Serial',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                          ),
+                        ],
+                      ),
+                      if (_scannedSerials.isNotEmpty)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  if (selectedCount == _scannedSerials.length) {
+                                    _selectedSerials.clear();
+                                  } else {
+                                    _selectedSerials.addAll(_scannedSerials);
+                                  }
+                                });
+                              },
+                              child: Text(
+                                selectedCount == _scannedSerials.length ? 'ยกเลิกทั้งหมด' : 'เลือกทั้งหมด',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFFDC2626),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  _scannedSerials.clear();
+                                  _selectedSerials.clear();
+                                });
+                              },
+                              child: const Text('ล้างคิว', style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0284C7),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                      ),
+                      onPressed: running ? null : _openAutoScanner,
+                      icon: const Icon(Icons.camera_alt_rounded, size: 21),
+                      label: const Text(
+                        'เปิดกล้องสแกน Serial เข้าคิว Auto',
+                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _autoScanCtrl,
+                          style: const TextStyle(fontFamily: 'monospace', fontSize: 13.5),
+                          decoration: const InputDecoration(
+                            hintText: 'หรือยิง/พิมพ์ Serial แล้วกด Enter...',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          onSubmitted: _addManualAutoSerial,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        onPressed: () => _addManualAutoSerial(_autoScanCtrl.text),
+                        child: const Text('เพิ่ม'),
+                      ),
+                    ],
+                  ),
+                  if (_scannedSerials.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'แตะที่ Serial เพื่อติ๊กเลือก/เอาออกก่อนกดเริ่มทำงาน ($selectedCount/${_scannedSerials.length} ตัว):',
+                      style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _scannedSerials.map((sn) {
+                        final checked = _selectedSerials.contains(sn);
+                        return InputChip(
+                          label: Text(
+                            sn,
+                            style: const TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                          selected: checked,
+                          showCheckmark: true,
+                          onSelected: (v) {
+                            setState(() {
+                              if (v) {
+                                _selectedSerials.add(sn);
+                              } else {
+                                _selectedSerials.remove(sn);
+                              }
+                            });
+                          },
+                          onDeleted: () {
+                            setState(() {
+                              _scannedSerials.remove(sn);
+                              _selectedSerials.remove(sn);
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'หากยังไม่ได้สแกนในหน้านี้ ระบบจะใช้ $batchCount Serial จากแท็บ "สแกน" ให้อัตโนมัติ',
+                      style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
           // Main Mode & Parameters Card
           Card(
             child: Padding(
@@ -290,18 +548,21 @@ class AutoSiixTabState extends State<AutoSiixTab> {
                           ),
                         ],
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          '$batchCount Serial จากแท็บสแกน',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: theme.colorScheme.onPrimaryContainer,
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            badgeLabel,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
                           ),
                         ),
                       ),
@@ -350,7 +611,10 @@ class AutoSiixTabState extends State<AutoSiixTab> {
                           ),
                           onPressed: (running || _submitting) ? null : _startJob,
                           icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                          label: const Text('เริ่มทำงาน', style: TextStyle(fontWeight: FontWeight.w700)),
+                          label: Text(
+                            _scannedSerials.isNotEmpty ? 'เริ่มทำงาน ($selectedCount ตัว)' : 'เริ่มทำงาน',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
