@@ -613,7 +613,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
-                          'v1.4',
+                          'v2.4.2',
                           style: TextStyle(
                             color: Color(0xFF0369A1),
                             fontSize: 10.5,
@@ -2335,7 +2335,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'TraceFlow Mobile v1.3',
+                        'TraceFlow Mobile v2.4.2',
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
                       ),
                       const SizedBox(height: 2),
